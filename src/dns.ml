@@ -3241,6 +3241,7 @@ module Rr_map = struct
   module Mx_set = Set.Make(Mx)
   module Txt_set = Set.Make(Txt)
   module Srv_set = Set.Make(Srv)
+  module Ptr_set = Set.Make(Ptr)
   module Svcb_set = Set.Make(Svcb)
   module Https_set = Set.Make(Https)
   module Dnskey_set = Set.Make(Dnskey)
@@ -3276,7 +3277,7 @@ module Rr_map = struct
     | Cname : Cname.t with_ttl rr
     | A : Ipaddr.V4.Set.t with_ttl rr
     | Aaaa : Ipaddr.V6.Set.t with_ttl rr
-    | Ptr : Ptr.t with_ttl rr
+    | Ptr : Ptr_set.t with_ttl rr
     | Srv : Srv_set.t with_ttl rr
     | Svcb : Svcb_set.t with_ttl rr
     | Https : Https_set.t with_ttl rr
@@ -3337,7 +3338,7 @@ module Rr_map = struct
     | Cname, (_, alias), (_, alias') -> Domain_name.equal alias alias'
     | Mx, (_, mxs), (_, mxs') -> Mx_set.equal mxs mxs'
     | Ns, (_, ns), (_, ns') -> Domain_name.Host_set.equal ns ns'
-    | Ptr, (_, name), (_, name') -> Domain_name.equal name name'
+    | Ptr, (_, ptrs), (_, ptrs') -> Ptr_set.equal ptrs ptrs'
     | Soa, soa, soa' -> Soa.compare soa soa' = 0
     | Txt, (_, txts), (_, txts') -> Txt_set.equal txts txts'
     | A, (_, aas), (_, aas') -> Ipaddr.V4.Set.equal aas aas'
@@ -3493,7 +3494,10 @@ module Rr_map = struct
       Ipaddr.V6.Set.fold (fun address ((names, off), count) ->
           rr names (Aaaa.encode address) off ttl, succ count)
         aaaas ((names, off), 0)
-    | Ptr, (ttl, rev) -> rr names (Ptr.encode rev) off ttl, 1
+    | Ptr, (ttl, ptrs) ->
+      Ptr_set.fold (fun rev ((names, off), count) ->
+          rr names (Ptr.encode rev) off ttl, succ count)
+        ptrs ((names, off), 0)
     | Srv, (ttl, srvs) ->
       Srv_set.fold (fun srv ((names, off), count) ->
           rr names (Srv.encode srv) off ttl, succ count)
@@ -3590,7 +3594,9 @@ module Rr_map = struct
       Ipaddr.V6.Set.fold (fun address acc ->
           rr (Aaaa.encode address) :: acc)
         aaaas []
-    | Ptr, (_ttl, rev) -> [ rr (Ptr.encode ~compress rev) ]
+    | Ptr, (_ttl, ptrs) ->
+      Ptr_set.fold (fun rev acc -> rr (Ptr.encode ~compress rev) :: acc)
+        ptrs []
     | Srv, (_ttl, srvs) ->
       Srv_set.fold (fun srv acc ->
           rr (Srv.encode srv) :: acc)
@@ -3660,7 +3666,7 @@ module Rr_map = struct
     | Ns, (ttl, ns) -> ttl, Domain_name.Host_set.map Ns.canonical ns
     | Mx, (ttl, mx) -> ttl, Mx_set.map Mx.canonical mx
     | Cname, (ttl, cn) -> ttl, Cname.canonical cn
-    | Ptr, (ttl, ptr) -> ttl, Ptr.canonical ptr
+    | Ptr, (ttl, ptrs) -> ttl, Ptr_set.map Ptr.canonical ptrs
     | Srv, (ttl, srv) -> ttl, Srv_set.map Srv.canonical srv
     | Svcb, (ttl, svcb) -> ttl, Svcb_set.map Svcb.canonical svcb
     | Https, (ttl, https) -> ttl, Https_set.map Https.canonical https
@@ -3723,7 +3729,7 @@ module Rr_map = struct
     | Cname, _, cname -> cname
     | Mx, (_, mxs), (ttl, mxs') -> (ttl, Mx_set.union mxs mxs')
     | Ns, (_, ns), (ttl, ns') -> (ttl, Domain_name.Host_set.union ns ns')
-    | Ptr, _, ptr -> ptr
+    | Ptr, (_, ptrs), (ttl, ptrs') -> (ttl, Ptr_set.union ptrs ptrs')
     | Soa, _, soa -> soa
     | Txt, (_, txts), (ttl, txts') -> (ttl, Txt_set.union txts txts')
     | A, (_, ips), (ttl, ips') -> (ttl, Ipaddr.V4.Set.union ips ips')
@@ -3760,7 +3766,9 @@ module Rr_map = struct
     | Ns, (ttl, ns), (_, rm) ->
       let s = Domain_name.Host_set.diff ns rm in
       if Domain_name.Host_set.is_empty s then None else Some (ttl, s)
-    | Ptr, _, _ -> None
+    | Ptr, (ttl, ptrs), (_, rm) ->
+      let s = Ptr_set.diff ptrs rm in
+      if Ptr_set.is_empty s then None else Some (ttl, s)
     | Soa, _, _ -> None
     | Txt, (ttl, txts), (_, rm) ->
       let s = Txt_set.diff txts rm in
@@ -3887,8 +3895,10 @@ module Rr_map = struct
         Domain_name.Host_set.fold (fun ns acc ->
             Fmt.str "%s\t%aNS\t%s" str_name ttl_fmt (ttl_opt ttl) (name ns) :: acc)
           ns []
-      | Ptr, (ttl, ptr) ->
-        [ Fmt.str "%s\t%aPTR\t%s" str_name ttl_fmt (ttl_opt ttl) (name ptr) ]
+      | Ptr, (ttl, ptrs) ->
+        Ptr_set.fold (fun ptr acc ->
+            Fmt.str "%s\t%aPTR\t%s" str_name ttl_fmt (ttl_opt ttl) (name ptr) :: acc)
+          ptrs []
       | Soa, soa ->
         [ Fmt.str "%s\t%aSOA\t%s\t%s\t%lu\t%lu\t%lu\t%lu\t%lu" str_name
             ttl_fmt (ttl_opt soa.minimum)
@@ -4161,7 +4171,7 @@ module Rr_map = struct
     | Cname, (_, cname) -> ttl, cname
     | Mx, (_, mxs) -> ttl, mxs
     | Ns, (_, ns) -> ttl, ns
-    | Ptr, (_, ptr) -> ttl, ptr
+    | Ptr, (_, ptrs) -> ttl, ptrs
     | Soa, soa -> soa
     | Txt, (_, txts) -> ttl, txts
     | A, (_, ips) -> ttl, ips
@@ -4199,7 +4209,13 @@ module Rr_map = struct
         if Domain_name.Host_set.is_empty rest then None else Some (ttl, rest)
       in
       (ttl, Domain_name.Host_set.singleton one), rest'
-    | Ptr, (ttl, ptr) -> (ttl, ptr), None
+    | Ptr, (ttl, ptrs) ->
+      let one = Ptr_set.choose ptrs in
+      let rest = Ptr_set.remove one ptrs in
+      let rest' =
+        if Ptr_set.is_empty rest then None else Some (ttl, rest)
+      in
+      (ttl, Ptr_set.singleton one), rest'
     | Soa, soa -> soa, None
     | Txt, (ttl, txts) ->
       let one = Txt_set.choose txts in
@@ -4374,7 +4390,7 @@ module Rr_map = struct
             Ok (B (Aaaa, (ttl, Ipaddr.V6.Set.singleton address)), names, off)
           | Ptr ->
             let* rev, names, off = Ptr.decode names buf ~off ~len in
-            Ok (B (Ptr, (ttl, rev)), names, off)
+            Ok (B (Ptr, (ttl, Ptr_set.singleton rev)), names, off)
           | Srv ->
             let* srv, names, off = Srv.decode_exn names buf ~off ~len in
             Ok (B (Srv, (ttl, Srv_set.singleton srv)), names, off)
