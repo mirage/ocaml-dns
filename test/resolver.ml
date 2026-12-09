@@ -840,6 +840,19 @@ let bailiwick_ns () =
     (Ok [ answer ])
     (Dns_resolver_utils.scrub q_name ~signed:false (snd q) dns)
 
+let bailiwick_example_com () =
+  let example_com = name "example.com" in
+  let com = name "com" in
+  let hera_ns_cloudfare_com = name "hera.ns.cloudfare.com" in
+  let q = example_com, `K (Rr_map.K A) in
+  let hdr = fst header, Packet.Flags.empty in
+  let ns = 172800l, Domain_name.Host_set.singleton (Domain_name.host_exn hera_ns_cloudfare_com) in
+  let data = Domain_name.Map.singleton example_com Rr_map.(add Ns ns (singleton Ns ns)) in
+  let dns = Packet.create hdr q (`Answer (Name_rr_map.empty, data)) in
+  let answer = example_com, Dns_resolver_utils.E (Ns, `Entry ns), Dns_cache.Additional in
+  Alcotest.check res "between com and example.com"
+    (Ok [ answer ]) (Dns_resolver_utils.scrub com ~signed:false (snd q) dns)
+
 let scrub_tests = [
   "empty", `Quick, scrub_empty ;
   "scrub A", `Quick, scrub_a ;
@@ -864,6 +877,7 @@ let scrub_tests = [
   "bailiwick a", `Quick, bailiwick_a ;
   "bailiwick mx", `Quick, bailiwick_mx ;
   "bailiwick ns", `Quick, bailiwick_ns ;
+  "bailiwick example.com", `Quick, bailiwick_example_com ;
 ]
 
 let handle_query_res =
