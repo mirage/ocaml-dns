@@ -135,40 +135,47 @@ let noerror bailiwick (_, flags) ~signed q_name q_type (answer, authority) addit
       else
         Dns_cache.Additional
     in
-    let restrict_bailiwick name =
+    let restrict_bailiwick key name =
       (* we need to restrict the bailiwick even more for authority to avoid
          a bad server (or intermediary on-path attacker) to add referals for
          bailiwick. *)
       in_bailiwick name &&
-      (Domain_name.equal name bailiwick ||
-       match q_type with
-       | `K (Rr_map.K Ns) when Domain_name.equal name q_name -> true
-       | _ ->
-         not (Domain_name.equal name q_name) &&
-         Domain_name.is_subdomain ~subdomain:q_name ~domain:name)
+      match q_type, key with
+      | _, Rr_map.K Ns ->
+        Domain_name.equal name bailiwick ||
+        Domain_name.is_subdomain ~subdomain:q_name ~domain:name
+      | `K (Rr_map.K Ns), Rr_map.K _ when Domain_name.equal name q_name -> true
+      | _, Rr_map.K _ ->
+        Domain_name.equal name bailiwick ||
+        (not (Domain_name.equal name q_name)
+         && Domain_name.is_subdomain ~subdomain:q_name ~domain:name)
     in
     let ns, others, names =
       Domain_name.Map.fold (fun name map (ns_acc, other_acc, s) ->
-          if restrict_bailiwick name then
+          if in_bailiwick name then
             let ns, s =
               match Rr_map.find Ns map with
               | None -> ns_acc, s
+              | Some _ when not (restrict_bailiwick (Rr_map.K Ns) name) -> ns_acc, s
               | Some (ns : int32 * Domain_name.Host_set.t) ->
                 (name, ns) :: ns_acc, Domain_name.Host_set.fold (fun n acc ->
                     Domain_name.Set.add (Domain_name.raw n) acc)
                   (snd ns) s
             in
             let others = match Rr_map.find Nsec map with
-              | None -> other_acc
-              | Some n -> (name, E (Nsec, `Entry n), rank (rrsig map Nsec)) :: other_acc
+              | Some n when restrict_bailiwick (Rr_map.K Nsec) name ->
+                (name, E (Nsec, `Entry n), rank (rrsig map Nsec)) :: other_acc
+              | _ -> other_acc
             in
             let others = match Rr_map.find Nsec3 map with
-              | None -> others
-              | Some n -> (name, E (Nsec3, `Entry n), rank (rrsig map Nsec3)) :: others
+              | Some n when restrict_bailiwick (Rr_map.K Nsec3) name ->
+                (name, E (Nsec3, `Entry n), rank (rrsig map Nsec3)) :: others
+              | _ -> others
             in
             let others = match Rr_map.find Ds map with
-              | None -> others
-              | Some n -> (name, E (Ds, `Entry n), rank (rrsig map Ds)) :: others
+              | Some n when restrict_bailiwick (Rr_map.K Ds) name ->
+                (name, E (Ds, `Entry n), rank (rrsig map Ds)) :: others
+              | _ -> others
             in
             ns, others, s
           else
