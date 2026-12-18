@@ -172,21 +172,20 @@ let tlsas_to_certchain ~host le_name now csr tlsas =
         else acc)
       tlsas ([], [])
   in
-  let* server, chain =
-    match List.find_opt (cert_matches_csr now csr) certificates with
-    | None -> Error `No_tlsa
-    | Some server_cert ->
-      match List.rev (X509.Validation.build_paths server_cert ca_certificates) with
-      | (_server :: chain) :: _ -> Ok (server_cert, chain)
-      | _ -> Ok (server_cert, []) (* build_paths always returns the server_cert *)
+  let* server =
+    Option.to_result
+      ~none:`No_tlsa
+      (List.find_opt (cert_matches_csr now csr) certificates)
   in
   let* anchors = Ca_certs_nss.trust_anchors in
-  let* _ =
+  let* cert =
     Result.map_error (fun e -> `Msg (Fmt.to_to_string X509.Validation.pp_validation_error e))
       (X509.Validation.verify_chain_of_trust ~host:(Some host) ~time:(fun () -> Some now)
-         ~anchors (server :: chain))
+         ~anchors (server :: ca_certificates))
   in
-  Ok (server, chain)
+  match cert with
+  | None | Some ([], _) -> Error (`Msg "no chain of trust")
+  | Some (server :: chain, _ta) -> Ok (server, chain)
 
 let query rng now host csr =
   match letsencrypt_name host with
