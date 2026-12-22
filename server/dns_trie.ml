@@ -316,8 +316,11 @@ let check trie =
                   else
                     Ok ())
                 mxs (Ok ())
-          | B (Ptr, (ttl, name)) ->
-            if ttl < 0l then Error (`Bad_ttl (Domain_name.raw name, v)) else Ok ()
+          | B (Ptr, (ttl, ptrs)) ->
+            if ttl < 0l then Error (`Bad_ttl (name, v))
+            else if Rr_map.Ptr_set.is_empty ptrs then
+              Error (`Empty (name, K Ptr))
+            else Ok ()
           | B (Soa, soa) ->
             begin match Domain_name.host soa.nameserver with
               | Error (`Msg m) -> Error (`Soa_not_a_host (soa.nameserver, m))

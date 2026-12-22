@@ -1007,7 +1007,8 @@ ff 6b 3d 72 73 61 3b 20 70 3d 4d 49 49 42 49 6a
     let host = n_of_s "1.1.1.1.in-addr.arpa" in
     let header = 0x1f71, Flags.(add `Recursion_desired (singleton `Recursion_available))
     and content =
-      Name_rr_map.singleton host Ptr (719l, n_of_s "one.one.one.one")
+      Name_rr_map.singleton host Ptr
+        (719l, Rr_map.Ptr_set.singleton (n_of_s "one.one.one.one"))
     in
     let q = Question.create host Ptr in
     let res = create header q (`Answer (content, Name_rr_map.empty)) in
@@ -1043,6 +1044,19 @@ ff 6b 3d 72 73 61 3b 20 70 3d 4d 49 49 42 49 6a
     in
     Alcotest.(check (result t_ok p_err) "ptr fails (rdata partial)"
                 (Error `Partial) (decode data))
+
+  let ptr_set () =
+    let host = n_of_s "_hap._tcp.local" in
+    let ptrs =
+      Rr_map.Ptr_set.of_list
+        [ n_of_s "a._hap._tcp.local" ; n_of_s "b._hap._tcp.local" ]
+    in
+    let header = 0x1f71, Flags.singleton `Authoritative
+    and content = Name_rr_map.singleton host Ptr (120l, ptrs) in
+    let q = Question.create host Ptr in
+    let res = create header q (`Answer (content, Name_rr_map.empty)) in
+    Alcotest.(check (result t_ok p_err) "ptr set encodes and decodes"
+                (Ok res) (decode (fst (encode `Udp res))))
 
 
   let mx_success () =
@@ -2467,6 +2481,7 @@ ff 6b 3d 72 73 61 3b 20 70 3d 4d 49 49 42 49 6a
     "ptr fail partial", `Quick, ptr_fail_partial ;
     "ptr fail leftover inner", `Quick, ptr_fail_leftover_inner ;
     "ptr fail partial inner", `Quick, ptr_fail_partial_inner ;
+    "ptr set", `Quick, ptr_set ;
     "mx success", `Quick, mx_success ;
     "mx fail partial", `Quick, mx_fail_partial ;
     "mx fail leftover inner", `Quick, mx_fail_leftover_inner ;

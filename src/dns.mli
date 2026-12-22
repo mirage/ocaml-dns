@@ -941,6 +941,7 @@ module Rr_map : sig
   module Mx_set : Set.S with type elt = Mx.t
   module Txt_set : Set.S with type elt = Txt.t
   module Srv_set : Set.S with type elt = Srv.t
+  module Ptr_set : Set.S with type elt = Ptr.t
   module Svcb_set : Set.S with type elt = Svcb.t
   module Https_set : Set.S with type elt = Https.t
   module Dnskey_set : Set.S with type elt = Dnskey.t
@@ -969,7 +970,7 @@ module Rr_map : sig
     | Cname : Cname.t with_ttl rr
     | A : Ipaddr.V4.Set.t with_ttl rr
     | Aaaa : Ipaddr.V6.Set.t with_ttl rr
-    | Ptr : Ptr.t with_ttl rr
+    | Ptr : Ptr_set.t with_ttl rr
     | Srv : Srv_set.t with_ttl rr
     | Svcb : Svcb_set.t with_ttl rr
     | Https : Https_set.t with_ttl rr
@@ -986,8 +987,8 @@ module Rr_map : sig
     | Null : Null_set.t with_ttl rr
     | Unknown : I.t -> Txt_set.t with_ttl rr
   (** The type of resource record sets, as GADT: the value depends on the
-     specific constructor. There may only be a single SOA and Cname and Ptr
-     record, while other constructors, such as address (A), contain a set of
+     specific constructor. There may only be a single SOA and Cname record,
+     while other constructors, such as address (A) and PTR, contain a set of
      the respective types. The Unknown constructor is used for not specifically
      supported records. These resource records are usually persisted to disk by
      a server or resolver. Resource records that are only meant for a single
